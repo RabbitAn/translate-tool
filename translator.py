@@ -12,11 +12,15 @@
 热键（GNOME 自定义快捷键）：
   Ctrl+Alt+D → 截图翻译     Ctrl+Alt+C → 剪贴板翻译
 """
+import hashlib
+import json
 import os
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import unquote
 
@@ -32,6 +36,68 @@ class TranslateBusy(Exception):
     """Google 对本机返回 429 / 反爬验证页时的专用异常，便于给出友好提示。"""
 
 
+LIMIT_STAMP = os.path.join(tempfile.gettempdir(), 'translate-tool.limit')
+
+
+def _mark_limited():
+    try:
+        open(LIMIT_STAMP, 'w').write(str(time.time()))
+    except OSError:
+        pass
+
+
+def _limited_recently(seconds=90):
+    """刚被限流过就快速失败，避免每次按热键都等十几秒。"""
+    try:
+        return time.time() - os.path.getmtime(LIMIT_STAMP) < seconds
+    except OSError:
+        return False
+
+
+def _clear_limited():
+    try:
+        os.unlink(LIMIT_STAMP)
+    except OSError:
+        pass
+
+
+CACHE_FILE = os.path.expanduser('~/.cache/translate-tool/cache.json')
+CACHE_TTL = 6 * 3600      # 六小时内同样的原文直接复用，少打扰接口（也少被限流）
+CACHE_MAX = 300
+
+
+def _cache_read():
+    try:
+        with open(CACHE_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _cache_get(text):
+    item = _cache_read().get(hashlib.sha1(text.encode('utf-8')).hexdigest())
+    if isinstance(item, list) and len(item) == 2 and time.time() - item[1] < CACHE_TTL:
+        return item[0]
+    return None
+
+
+def _cache_put(text, value):
+    data = _cache_read()
+    data[hashlib.sha1(text.encode('utf-8')).hexdigest()] = [value, time.time()]
+    if len(data) > CACHE_MAX:                    # 只留最新的若干条
+        for k in sorted(data, key=lambda k: data[k][1])[:len(data) - CACHE_MAX]:
+            data.pop(k, None)
+    try:
+        os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+        tmp = CACHE_FILE + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, CACHE_FILE)
+    except Exception:
+        pass
+
+
 def _translate_once(text, tl):
     """翻译单块文本，域名 × 重试双保险。"""
     err = None
@@ -45,12 +111,12 @@ def _translate_once(text, tl):
                     headers=HEADERS, timeout=20,
                 )
                 if r.status_code == 429 or '/sorry/' in (r.url or ''):
+                    _mark_limited()
                     raise TranslateBusy('Google 暂时限制了本机请求（429 / 反爬验证页）')
                 r.raise_for_status()
                 return ''.join(seg[0] for seg in r.json()[0] if seg and seg[0])
             except TranslateBusy as e:
-                err = e
-                time.sleep(1.0 * (attempt + 1))
+                raise          # 被限流时重试只会更糟，直接交给上层给提示
             except Exception as e:
                 err = e
                 time.sleep(0.3 * (attempt + 1))
@@ -78,7 +144,16 @@ def _chunks(text, limit=3500):
 def translate(text):
     """翻译：含中文→英文，否则→中文。长文本自动分块。"""
     tl = 'en' if re.search(r'[\u4e00-\u9fff]', text) else 'zh-CN'
-    return '\n'.join(_translate_once(c, tl) for c in _chunks(text)).strip()
+    key = '%s\x00%s' % (tl, text)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    if _limited_recently():
+        raise TranslateBusy('刚刚被 Google 限流过，请稍等一会儿再试（约 1 分钟）')
+    out = '\n'.join(_translate_once(c, tl) for c in _chunks(text)).strip()
+    _clear_limited()
+    _cache_put(key, out)
+    return out
 
 
 def ocr(image):
@@ -250,15 +325,35 @@ def copy_to_clipboard(text):
     subprocess.run(['wl-copy', text], check=False)
 
 
-def show_popup(original, translated):
-    """结果弹窗：原文 + 译文 + 复制按钮，Esc 关闭。"""
-    direction = '中 → 英' if re.search(r'[\u4e00-\u9fff]', original) else '英 → 中'
+POPUP_PID = os.path.join(tempfile.gettempdir(), 'translate-tool.popup')
+
+
+def _claim_popup():
+    """关掉上一次的弹窗：连按热键时不至于叠一堆窗口、堆一堆 python 进程。"""
+    try:
+        old = int(open(POPUP_PID).read().strip())
+    except (OSError, ValueError):
+        old = None
+    if old and old != os.getpid():
+        try:
+            os.kill(old, 15)
+        except OSError:
+            pass
+    try:
+        open(POPUP_PID, 'w').write(str(os.getpid()))
+    except OSError:
+        pass
+
+
+def _popup_shell(original, direction):
+    """搭好弹窗骨架：原文 + 译文占位 + 复制/关闭按钮，译文由调用方随后填入。"""
+    _claim_popup()
     root = tk.Tk()
     root.title('翻译 · %s' % direction)
     root.attributes('-topmost', True)
 
-    def block(text):
-        w = tk.Text(root, height=6, width=70, wrap='word')
+    def block(text, height=6):
+        w = tk.Text(root, height=height, width=70, wrap='word')
         w.insert('1.0', text)
         w.config(state='disabled')
         return w
@@ -266,14 +361,16 @@ def show_popup(original, translated):
     tk.Label(root, text='原文', fg='gray').pack(anchor='w', padx=8)
     block(original).pack(padx=8)
     tk.Label(root, text='译文（%s）' % direction, fg='gray').pack(anchor='w', padx=8, pady=(6, 0))
-    block(translated).pack(padx=8)
+    out = block('', height=7)
+    out.pack(padx=8)
     bar = tk.Frame(root)
     bar.pack(pady=6)
+    holder = {'text': ''}
 
-    copy_btn = tk.Button(bar, text='复制译文')
+    copy_btn = tk.Button(bar, text='复制译文', state='disabled')
 
     def do_copy():
-        copy_to_clipboard(translated)
+        copy_to_clipboard(holder['text'])
         copy_btn.config(text='已复制 ✓')
         root.after(1500, lambda: copy_btn.config(text='复制译文'))
 
@@ -282,16 +379,90 @@ def show_popup(original, translated):
     tk.Button(bar, text='关闭', command=root.destroy).pack(side='left', padx=4)
     root.bind('<Escape>', lambda e: root.destroy())
 
-    # 居中并争取焦点（Wayland 下用 XWayland 的 tk，抢不到焦点也不影响使用）
-    root.update_idletasks()
-    w, h = root.winfo_width(), root.winfo_height()
-    root.geometry('+%d+%d' % (max(0, (root.winfo_screenwidth() - w) // 2),
-                              max(0, (root.winfo_screenheight() - h) // 3)))
-    root.lift()
-    try:
-        root.focus_force()
-    except Exception:
-        pass
+    def keep_front(times=5):
+        """其他程序抢焦点时（XWayland 下 topmost 偶尔失效）再抬几次，别让弹窗被盖住。"""
+        if times <= 0:
+            return
+        try:
+            root.attributes('-topmost', True)
+            root.lift()
+        except Exception:
+            return
+        root.after(900, lambda: keep_front(times - 1))
+
+    def center():
+        # 居中并争取焦点（Wayland 下是 XWayland 的 tk，抢不到焦点也不影响使用）
+        root.update_idletasks()
+        w, h = root.winfo_width(), root.winfo_height()
+        root.geometry('+%d+%d' % (max(0, (root.winfo_screenwidth() - w) // 2),
+                                  max(0, (root.winfo_screenheight() - h) // 3)))
+        root.lift()
+        try:
+            root.focus_force()
+        except Exception:
+            pass
+        keep_front()
+
+    return root, out, copy_btn, holder, center
+
+
+def _fill(out, text, holder=None, copy_btn=None):
+    out.config(state='normal')
+    out.delete('1.0', 'end')
+    out.insert('1.0', text)
+    out.config(state='disabled')
+    if holder is not None:
+        holder['text'] = text
+    if copy_btn is not None:
+        copy_btn.config(state='normal')
+
+
+def show_popup_async(original, worker):
+    """先弹窗、再在后台线程翻译：窗口立刻出现且始终可拖动可关闭，不会像“未响应”。"""
+    direction = '中 → 英' if re.search(r'[\u4e00-\u9fff]', original) else '英 → 中'
+    root, out, copy_btn, holder, center = _popup_shell(original, direction)
+    _fill(out, '正在翻译…')
+    center()
+
+    box = queue.Queue()
+
+    def work():
+        try:
+            box.put(('ok', worker()))
+        except TranslateBusy as e:
+            log('翻译限流: %s' % e)
+            box.put(('busy', str(e)))
+        except Exception as e:
+            import traceback
+            log('翻译错误:\n' + traceback.format_exc())
+            box.put(('err', str(e)))
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def poll():
+        try:
+            kind, val = box.get_nowait()
+        except queue.Empty:
+            root.after(100, poll)
+            return
+        if kind == 'ok':
+            _fill(out, val, holder, copy_btn)
+        elif kind == 'busy':
+            _fill(out, '翻译失败：Google 暂时限制了本机请求，请等 1~2 分钟再试。\n'
+                       '（常见于短时间频繁翻译；也可切换网络/代理节点）')
+        else:
+            _fill(out, '翻译失败：%s\n（详情见 /tmp/translator.log）' % val)
+
+    root.after(100, poll)
+    root.mainloop()
+
+
+def show_popup(original, translated):
+    """同步弹窗（提示类消息）：原文 + 译文 + 复制按钮，Esc 关闭。"""
+    direction = '中 → 英' if re.search(r'[\u4e00-\u9fff]', original) else '英 → 中'
+    root, out, copy_btn, holder, center = _popup_shell(original, direction)
+    _fill(out, translated, holder, copy_btn)
+    center()
     root.mainloop()
 
 
@@ -497,26 +668,10 @@ def main():
             lock.close()
         show_popup('提示', '未识别到文字（请确认框选区域里有文字，或剪贴板里有内容）')
         return
-    translated = None
-    busy = False
-    try:
-        translated = translate(original)
-    except TranslateBusy as e:
-        busy = True
-        log('翻译限流: %s' % e)
-    except Exception:
-        import traceback
-        log('翻译错误:\n' + traceback.format_exc())
     if lock:
-        lock.close()  # 提前释放锁，弹窗开着时也能再次按热键
-    if translated is None:
-        if busy:
-            show_popup(original, '翻译失败：Google 暂时限制了本机请求，请等 1~2 分钟再试。\n'
-                                 '（常见于短时间频繁翻译；也可切换网络/代理节点）')
-        else:
-            show_popup(original, '翻译失败：网络或接口异常，请稍后重试（详情见 /tmp/translator.log）')
-        return
-    show_popup(original, translated)
+        lock.close()  # 提前释放锁：弹窗开着时也能再次按热键
+    # 先弹窗、后台线程翻译，界面不会假死
+    show_popup_async(original, lambda: translate(original))
 
 
 if __name__ == '__main__':

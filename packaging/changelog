@@ -1,3 +1,13 @@
+translate-tool (1.0.3) unstable; urgency=medium
+
+  * 弹窗改为一出现就显示「正在翻译…」，翻译在后台线程里跑，界面不再卡住（修复“py 未响应”）
+  * 命中 429 后 90 秒内直接快速失败，不再逐域名重试把窗口卡十几次秒
+  * 新增本地译文缓存（~/.cache/translate-tool/cache.json，6 小时 / 300 条），减少重复请求
+  * 连按热键只保留最新的一个弹窗，不再叠窗口、堆 python 进程
+  * 弹窗启动后几秒内多次置顶，避免被其它窗口盖住
+
+ -- RabbitAn <71484983@qq.com>  Fri, 27 Nov 2026 23:45:00 +0800
+
 translate-tool (1.0.2) unstable; urgency=medium
 
   * selfcheck 在接口限流时仍返回成功（本地依赖正常），避免开机脚本误判故障

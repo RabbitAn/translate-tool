@@ -1,3 +1,9 @@
+translate-tool (1.0.2) unstable; urgency=medium
+
+  * selfcheck 在接口限流时仍返回成功（本地依赖正常），避免开机脚本误判故障
+
+ -- RabbitAn <71484983@qq.com>  Fri, 27 Nov 2026 23:35:00 +0800
+
 translate-tool (1.0.1) unstable; urgency=medium
 
   * 翻译接口被 Google 限流（429 / sorry 验证页）时给出友好提示，不再抛原始错误

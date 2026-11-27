@@ -2,7 +2,7 @@
 # 打包成 .deb：./build-deb.sh [版本号]   产物在 dist/
 set -euo pipefail
 cd "$(dirname "$0")"
-VER="${1:-1.0.1}"
+VER="${1:-1.0.2}"
 PKG="translate-tool_${VER}_all"
 ROOT="build/$PKG"
 

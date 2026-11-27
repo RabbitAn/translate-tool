@@ -25,7 +25,7 @@ Linux（GNOME / Wayland 优先）上的**中 ⇄ 英**互译小工具：截图�
 ### 方式一：deb 包（推荐）
 
 ```bash
-sudo apt install ./translate-tool_1.0.0_all.deb
+sudo apt install ./translate-tool_1.0.2_all.deb
 # 立刻生效（否则下次登录自动生效）：
 translate-tool install-hotkeys
 ```
@@ -74,7 +74,7 @@ translate-tool autostart            # 登录自启入口（/etc/xdg/autostart �
 ## 打包
 
 ```bash
-./build-deb.sh          # 产物 dist/translate-tool_1.0.0_all.deb
+./build-deb.sh          # 产物 dist/translate-tool_1.0.2_all.deb
 ./build-deb.sh 1.1.0    # 指定版本号
 make check              # 语法检查
 ```

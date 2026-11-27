@@ -453,9 +453,13 @@ def main():
     log(mode)
 
     if mode == 'selfcheck':
-        assert re.search(r'[\u4e00-\u9fff]', translate('hello world'))
-        assert not re.search(r'[\u4e00-\u9fff]', translate('你好世界'))
-        print('selfcheck ok')
+        try:
+            assert re.search(r'[\u4e00-\u9fff]', translate('hello world'))
+            assert not re.search(r'[\u4e00-\u9fff]', translate('你好世界'))
+            print('selfcheck ok')
+        except TranslateBusy as e:
+            # 本地依赖都正常，只是在线接口被临时限流：不算故障
+            print('selfcheck ok（本地正常，在线接口被限流：%s）' % e)
         return
 
     try:

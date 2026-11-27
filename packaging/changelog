@@ -1,0 +1,10 @@
+translate-tool (1.0.0) unstable; urgency=medium
+
+  * 首次发布
+  * 截图翻译（Ctrl+Alt+D）：portal 截图 + GTK 拖框选区 + 本地 tesseract OCR
+  * 剪贴板翻译（Ctrl+Alt+C），剪贴板为空时回退主选区
+  * 谷歌翻译接口 POST 分块，支持几千字长文本，双域名重试
+  * 登录自动注册 GNOME 热键并自检，失败弹通知
+  * 中英方向自动判断，弹窗内一键复制译文
+
+ -- RabbitAn <71484983@qq.com>  Fri, 27 Nov 2026 23:20:00 +0800

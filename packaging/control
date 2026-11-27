@@ -1,0 +1,18 @@
+Package: translate-tool
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.8), python3-gi, python3-tk, python3-requests, python3-pil, wl-clipboard, tesseract-ocr, tesseract-ocr-chi-sim, tesseract-ocr-eng, xdg-desktop-portal, desktop-file-utils
+Recommends: tesseract-ocr-osd, gnome-shell | ubuntu-desktop
+Suggests: xdotool
+Installed-Size: @SIZE@
+Maintainer: RabbitAn <71484983@qq.com>
+Homepage: https://github.com/RabbitAn/translate-tool
+Description: 截图翻译 + 剪贴板翻译的中英互译小工具
+ 只做中文 ⇄ 英文互译，两种用法：
+   * Ctrl+Alt+D 截图翻译：屏幕变暗后拖框选中文字，松手即弹窗显示原文与译文
+   * Ctrl+Alt+C 剪贴板翻译：直接翻译剪贴板里的文字
+ .
+ OCR 全部本地完成（tesseract），图片不外传；翻译调用 Google 翻译公开接口，
+ 长文本自动分块、限量时自动换域名重试。登录后自动注册热键，无需手动启动。

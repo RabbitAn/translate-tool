@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    command -v update-desktop-database >/dev/null && \
+        update-desktop-database -q /usr/share/applications || true
+    command -v gtk-update-icon-cache >/dev/null && \
+        gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    # 立即生效（无需等下次登录）：若当前有桌面用户在跑，帮忙注册热键
+    /usr/lib/translate-tool/hotkeys-hook install || true
+    cat <<'MSG'
+
+翻译工具已安装：
+  Ctrl+Alt+D  截图翻译
+  Ctrl+Alt+C  剪贴板翻译
+热键会在下次登录时自动注册；想立刻生效，请在桌面会话里执行：
+  translate-tool install-hotkeys
+MSG
+fi
+exit 0

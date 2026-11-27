@@ -1,0 +1,6 @@
+#!/bin/sh
+# translate-tool 启动器（deb 安装后由 /usr/bin/translate-tool 提供）
+PY=/usr/bin/python3
+LIB=/usr/lib/translate-tool/translator.py
+[ -f "$LIB" ] || { echo "缺少 $LIB，软件包安装不完整" >&2; exit 1; }
+exec "$PY" "$LIB" "$@"

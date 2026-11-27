@@ -1,0 +1,27 @@
+#!/bin/sh
+# 维护脚本钩子：为已登录的桌面用户注册/注销热键（安装、卸载时自动执行）
+# 普通用户直接运行也可：hotkeys-hook install|uninstall
+set -u
+case "${1:-}" in
+    install)   mode=install-hotkeys ;;
+    uninstall) mode=uninstall-hotkeys ;;
+    *) echo "用法: hotkeys-hook install|uninstall" >&2; exit 2 ;;
+esac
+PY=/usr/bin/python3
+LIB=/usr/lib/translate-tool/translator.py
+[ -f "$LIB" ] || exit 0
+
+if [ "$(id -u)" -ne 0 ]; then
+    exec "$PY" "$LIB" "$mode"
+fi
+
+for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+    [ -S "/run/user/$uid/bus" ] || continue
+    home=$(getent passwd "$uid" | cut -d: -f6)
+    [ -n "$home" ] || continue
+    setpriv --reuid="$uid" --regid="$(id -g "$uid")" --clear-groups \
+        env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        "$PY" "$LIB" "$mode" >/dev/null 2>&1 || true
+done
+exit 0

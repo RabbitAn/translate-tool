@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=翻译工具热键注册
+Comment=登录时注册 Ctrl+Alt+D / Ctrl+Alt+C 热键并自检
+Exec=translate-tool autostart
+Icon=translate-tool
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=翻译工具
+Name[en]=Translate Tool
+GenericName=截图翻译
+Comment=截图翻译（Ctrl+Alt+D）与剪贴板翻译（Ctrl+Alt+C）
+Exec=translate-tool shot
+Icon=translate-tool
+Terminal=false
+Categories=Utility;Office;Education;
+Keywords=translate;ocr;chinese;english;翻译;
+StartupNotify=false

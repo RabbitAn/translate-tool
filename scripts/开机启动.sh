@@ -3,7 +3,7 @@
 # 流程：等盘挂载（必要时自动挂载）→ 同步源码到本地副本 → 校准热键 → 自检
 SRC="__SRC__"
 REL="__REL__"
-UUID="13F9AD746FFF5146"
+UUID="__UUID__"
 DST="__DST__"
 LOG="$DST/开机.log"
 
@@ -17,6 +17,7 @@ log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 
 resolve() {
     [ -f "$SRC/translator.py" ] && return 0
+    case "$UUID" in ""|*__*) return 1 ;; esac   # 不知道盘 UUID 时只能按原路径找
     local mp
     mp=$(lsblk -no MOUNTPOINTS "/dev/disk/by-uuid/$UUID" 2>/dev/null | awk 'NF{print $1; exit}')
     [ -n "$mp" ] && [ -f "$mp/$REL/translator.py" ] && { SRC="$mp/$REL"; return 0; }

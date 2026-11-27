@@ -3,7 +3,7 @@
 # 有源码就先同步最新版本，再从本地副本运行，因此源码盘没挂载也照常可用。
 SRC="__SRC__"        # 源码目录（安装时填入）
 REL="__REL__"        # 源码目录相对盘根的路径，用于挂载点变化时找回
-UUID="13F9AD746FFF5146"
+UUID="__UUID__"     # 源码所在分区的 UUID（安装时填入）
 DST="__DST__"        # 本地运行副本目录
 
 # 还没安装（占位符未替换）时给个明确提示
@@ -16,6 +16,7 @@ esac
 # 源码目录可能挂在别处：按 UUID 查当前挂载点重新拼路径
 resolve() {
     [ -f "$SRC/translator.py" ] && return 0
+    case "$UUID" in ""|*__*) return 1 ;; esac   # 不知道 UUID 时只能按原路径找
     local mp
     mp=$(lsblk -no MOUNTPOINTS "/dev/disk/by-uuid/$UUID" 2>/dev/null | awk 'NF{print $1; exit}')
     [ -n "$mp" ] && [ -f "$mp/$REL/translator.py" ] && { SRC="$mp/$REL"; return 0; }

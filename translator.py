@@ -28,6 +28,10 @@ API_HOSTS = ('translate.googleapis.com', 'translate.google.com')
 HEADERS = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) translator-tool'}
 
 
+class TranslateBusy(Exception):
+    """Google 对本机返回 429 / 反爬验证页时的专用异常，便于给出友好提示。"""
+
+
 def _translate_once(text, tl):
     """翻译单块文本，域名 × 重试双保险。"""
     err = None
@@ -40,8 +44,13 @@ def _translate_once(text, tl):
                           'dt': 't', 'q': text},
                     headers=HEADERS, timeout=20,
                 )
+                if r.status_code == 429 or '/sorry/' in (r.url or ''):
+                    raise TranslateBusy('Google 暂时限制了本机请求（429 / 反爬验证页）')
                 r.raise_for_status()
                 return ''.join(seg[0] for seg in r.json()[0] if seg and seg[0])
+            except TranslateBusy as e:
+                err = e
+                time.sleep(1.0 * (attempt + 1))
             except Exception as e:
                 err = e
                 time.sleep(0.3 * (attempt + 1))
@@ -406,6 +415,9 @@ def autostart():
         assert re.search(r'[\u4e00-\u9fff]', translate('hello world'))
         assert not re.search(r'[\u4e00-\u9fff]', translate('你好世界'))
         _state_log('自检通过')
+    except TranslateBusy as e:
+        # 网络被临时限流不算故障，不弹错误通知，免得每次登录都吓人
+        _state_log('自检跳过：%s' % e)
     except Exception as e:
         _state_log('自检失败：%s' % e)
         subprocess.run(['notify-send', '-i', 'dialog-error', '翻译工具自检失败',
@@ -482,15 +494,23 @@ def main():
         show_popup('提示', '未识别到文字（请确认框选区域里有文字，或剪贴板里有内容）')
         return
     translated = None
+    busy = False
     try:
         translated = translate(original)
+    except TranslateBusy as e:
+        busy = True
+        log('翻译限流: %s' % e)
     except Exception:
         import traceback
         log('翻译错误:\n' + traceback.format_exc())
     if lock:
         lock.close()  # 提前释放锁，弹窗开着时也能再次按热键
     if translated is None:
-        show_popup(original, '翻译失败：网络或接口异常，请稍后重试（详情见 /tmp/translator.log）')
+        if busy:
+            show_popup(original, '翻译失败：Google 暂时限制了本机请求，请等 1~2 分钟再试。\n'
+                                 '（常见于短时间频繁翻译；也可切换网络/代理节点）')
+        else:
+            show_popup(original, '翻译失败：网络或接口异常，请稍后重试（详情见 /tmp/translator.log）')
         return
     show_popup(original, translated)
 

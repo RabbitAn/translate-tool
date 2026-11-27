@@ -1,3 +1,10 @@
+translate-tool (1.0.1) unstable; urgency=medium
+
+  * 翻译接口被 Google 限流（429 / sorry 验证页）时给出友好提示，不再抛原始错误
+  * 登录自检遇到限流只记日志、不弹错误通知
+
+ -- RabbitAn <71484983@qq.com>  Fri, 27 Nov 2026 23:30:00 +0800
+
 translate-tool (1.0.0) unstable; urgency=medium
 
   * 首次发布
